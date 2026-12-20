@@ -2,6 +2,8 @@
 //   TÝŽDENNÝ TERMOSTAT PRE ESP32 (OLED SSD1306, DS18B20, RELÉ, 4 TLAČIDLÁ)
 // ============================================================================
 //
+// VERZIA v2.3: v menu sa pri denných intervaloch 1–5 nedá nastaviť čas2 skôr než čas1.
+//
 // Kompletne opravená a vyčistená verzia pôvodného 420-riadkového programu.
 // Piny relé, SET a ENTER sú presunuté zo strapping pinov na bezpečné GPIO23/25/26.
 //
@@ -541,7 +543,7 @@ void drawSplashScreen() {
 
   useSmallFont();
   display.setCursor(16, 36);
-  display.print(F("ESP32 Tyzd. v2.2"));
+  display.print(F("ESP32 Tyzd. v2.3"));
   display.setCursor(16, 50);
   display.print(F("Start + NTP sync"));
   display.display();
@@ -767,10 +769,39 @@ void drawMenuScreen() {
 // 7. SPRACOVANIE TLAČIDIEL V MENU
 // ============================================================================
 
+// v2.3 – OCHRANA ČASU KONCA (čas2 >= čas1) PRE DENNÉ INTERVALY 1–5
+// Denné intervaly 1–5 (index 0..4) musia ležať v rámci jedného dňa, preto
+// čas2 (endH:endM) nesmie byť skôr než čas1 (startH:startM). Preklep typu
+// 15:20 -> 14:20 by inak getTargetTemp() vyhodnotil ako interval cez polnoc
+// (23 hodín) a prebil by ostatné intervaly.
+// 6. (nočný) interval (index 5) túto kontrolu NEMÁ: musí smieť prejsť cez
+// polnoc (start > end, napr. 18:10 -> 05:50 alebo 21:25 -> 05:00).
+// Poznámka: čas2 == čas1 je povolené a interval tým čisto vypnete –
+// má 0 minút a getTargetTemp() ho preskočí.
+static inline bool isDaytimeInterval(uint8_t idx) { return idx < 5; }
+
+void enforceEndNotBeforeStart(Interval& iv) {
+  if ((iv.endH * 60 + iv.endM) < (iv.startH * 60 + iv.startM)) {
+    iv.endH = iv.startH;
+    iv.endM = iv.startM;
+  }
+}
+
+// Spodná hranica pre editovanú hodnotu konca (pre denné intervaly).
+static int endLowerBound(const Interval& iv, bool editingHour) {
+  if (editingHour) return iv.startH;
+  return (iv.endH == iv.startH) ? iv.startM : 0;
+}
+
 // Vráti true, ak používateľ práve ukončil menu tlačidlom SET.
 bool handleMenuButtons() {
   // SET v menu -> uloží všetky zmeny do EEPROM a vráti sa do NORMAL
   if (pollButton(btnSet)) {
+    // v2.3: obranná kontrola pred uložením – neplatný denný interval sa nikdy
+    // nezapíše do EEPROM (6. nočný interval smie ísť cez polnoc).
+    for (uint8_t d = 0; d < 7; d++) {
+      for (uint8_t i = 0; i < 5; i++) enforceEndNotBeforeStart(config.days[d][i]);
+    }
     saveConfig();
     currentState = NORMAL;
     return true;
@@ -778,6 +809,8 @@ bool handleMenuButtons() {
 
   // Tlačidlo + (zvýšenie hodnoty)
   if (pollButton(btnPlus)) {
+    Interval& ivp = config.days[selectedDay][selectedInterval];
+    const bool guard = isDaytimeInterval(selectedInterval);
     blinkOn = true;
     lastBlinkMs = millis();
     switch (currentState) {
@@ -785,8 +818,22 @@ bool handleMenuButtons() {
       case MENU_INTERVAL:   selectedInterval = (selectedInterval + 1) % 6; break;
       case EDIT_START_HOUR: editValue = (editValue + 1) % 24; break;
       case EDIT_START_MIN:  editValue = (editValue + 1) % 60; break;
-      case EDIT_END_HOUR:   editValue = (editValue + 1) % 24; break;
-      case EDIT_END_MIN:    editValue = (editValue + 1) % 60; break;
+      case EDIT_END_HOUR:
+        if (guard) {   // rozsah [startH..23], cyklicky v rámci rozsahu
+          const int lo = endLowerBound(ivp, true);
+          editValue = (editValue >= 23 || editValue < lo) ? lo : editValue + 1;
+        } else {
+          editValue = (editValue + 1) % 24;
+        }
+        break;
+      case EDIT_END_MIN:
+        if (guard) {   // pri endH == startH rozsah [startM..59], inak [0..59]
+          const int lo = endLowerBound(ivp, false);
+          editValue = (editValue >= 59 || editValue < lo) ? lo : editValue + 1;
+        } else {
+          editValue = (editValue + 1) % 60;
+        }
+        break;
       case EDIT_TEMP:
         if (editValue < TEMP_MAX_TENTHS) editValue++;
         break;
@@ -796,6 +843,8 @@ bool handleMenuButtons() {
 
   // Tlačidlo - (zníženie hodnoty)
   if (pollButton(btnMinus)) {
+    Interval& ivm = config.days[selectedDay][selectedInterval];
+    const bool guard = isDaytimeInterval(selectedInterval);
     blinkOn = true;
     lastBlinkMs = millis();
     switch (currentState) {
@@ -803,8 +852,22 @@ bool handleMenuButtons() {
       case MENU_INTERVAL:   selectedInterval = (selectedInterval + 5) % 6; break;
       case EDIT_START_HOUR: editValue = (editValue + 23) % 24; break;
       case EDIT_START_MIN:  editValue = (editValue + 59) % 60; break;
-      case EDIT_END_HOUR:   editValue = (editValue + 23) % 24; break;
-      case EDIT_END_MIN:    editValue = (editValue + 59) % 60; break;
+      case EDIT_END_HOUR:
+        if (guard) {   // nikdy pod startH – z dolnej hranice skočí na 23
+          const int lo = endLowerBound(ivm, true);
+          editValue = (editValue <= lo) ? 23 : editValue - 1;
+        } else {
+          editValue = (editValue + 23) % 24;
+        }
+        break;
+      case EDIT_END_MIN:
+        if (guard) {   // nikdy pod startM, ak endH == startH
+          const int lo = endLowerBound(ivm, false);
+          editValue = (editValue <= lo) ? 59 : editValue - 1;
+        } else {
+          editValue = (editValue + 59) % 60;
+        }
+        break;
       case EDIT_TEMP:
         if (editValue > TEMP_MIN_TENTHS) editValue--;
         break;
@@ -828,21 +891,26 @@ bool handleMenuButtons() {
         break;
       case EDIT_START_HOUR:
         iv.startH = static_cast<uint8_t>(editValue);
+        if (isDaytimeInterval(selectedInterval)) enforceEndNotBeforeStart(iv);
         currentState = EDIT_START_MIN;
         editValue = iv.startM;
         break;
       case EDIT_START_MIN:
         iv.startM = static_cast<uint8_t>(editValue);
+        if (isDaytimeInterval(selectedInterval)) enforceEndNotBeforeStart(iv);  // čas2 sa dorovná
         currentState = EDIT_END_HOUR;
         editValue = iv.endH;
         break;
       case EDIT_END_HOUR:
         iv.endH = static_cast<uint8_t>(editValue);
+        // Pri endH == startH a endM < startM sa minúty konca dorovnajú na startM.
+        if (isDaytimeInterval(selectedInterval)) enforceEndNotBeforeStart(iv);
         currentState = EDIT_END_MIN;
         editValue = iv.endM;
         break;
       case EDIT_END_MIN:
         iv.endM = static_cast<uint8_t>(editValue);
+        if (isDaytimeInterval(selectedInterval)) enforceEndNotBeforeStart(iv);
         currentState = EDIT_TEMP;
         editValue = static_cast<int>(lroundf(iv.temp * 10.0f));
         if (editValue < TEMP_MIN_TENTHS) editValue = TEMP_MIN_TENTHS;

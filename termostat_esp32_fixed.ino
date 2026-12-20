@@ -61,6 +61,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include "secrets.h"   // WIFI_SSID a WIFI_PASSWORD (skopírujte secrets.example.h -> secrets.h)
 
 // ============================================================================
 // 1. KONFIGURÁCIA HARDVÉRU A KONŠTANTY
@@ -105,10 +106,9 @@
 #define TEMP_MIN_TENTHS     100          // Min. nastaviteľná teplota: 10,0 °C
 #define TEMP_MAX_TENTHS     300          // Max. nastaviteľná teplota: 30,0 °C
 
-// --- Wi-Fi a NTP (OPRAVA: bez hardkódovaného hesla, automatické SEČ/SELČ) ---
-// Sem doplňte názov a heslo svojej 2,4 GHz Wi-Fi siete pred nahraním do ESP32:
-const char* WIFI_SSID     = "VASE_WIFI_SSID";
-const char* WIFI_PASSWORD = "VASE_WIFI_HESLO";
+// --- Wi-Fi a NTP (údaje Wi-Fi sú v secrets.h, automatické SEČ/SELČ) ---
+// Pred nahraním do ESP32 skopírujte secrets.example.h na secrets.h
+// a doplňte názov a heslo svojej 2,4 GHz Wi-Fi siete.
 const char* NTP_SERVER    = "pool.ntp.org";
 
 // OPRAVA: POSIX pravidlo pre Slovensko/Česko – automaticky prepína zimný čas

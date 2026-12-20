@@ -1,0 +1,30 @@
+# Lokálne Wi-Fi údaje – nikdy necommitovať
+secrets.h
+
+# Arduino / ESP32 build výstupy
+*.hex
+*.elf
+*.bin
+*.eep
+*.map
+*.o
+*.d
+build/
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Arduino IDE a editor dočasné súbory
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+.vscode/
+.idea/
+*.code-workspace
+
+# OS súbory
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -21,5 +21,7 @@ A weekly thermostat based on the **ESP32**, featuring a **DS18B20** temperature 
 | `ENTER` Button | `GPIO26` | To `GND`, internal `INPUT_PULLUP` |
 | `AWAY 16 °C` Switch | `GPIO27` | To `GND`, internal `INPUT_PULLUP` (`LOW` = active) |
 
-## Configuration Before Uploading
-In the `termostat_esp32_fixed.ino` file, set your Wi-Fi credentials (`WIFI_SSID`, `WIFI_PASSWORD`) and upload using the Arduino IDE (required libraries: `Adafruit SSD1306`, `Adafruit GFX`, `OneWire`, `DallasTemperature`).
+## Nastavenie pred nahraním
+Skopírujte súbor `secrets.example.h` na `secrets.h` a do `secrets.h` zadajte názov a heslo svojej Wi-Fi siete (`WIFI_SSID`, `WIFI_PASSWORD`). Až potom otvorte `termostat_esp32_fixed.ino` v Arduino IDE a skompilujte program. Súbor `secrets.h` ostáva len lokálne a do repozitára sa neukladá.
+
+Potrebné knižnice: `Adafruit SSD1306`, `Adafruit GFX`, `OneWire`, `DallasTemperature`.
